@@ -1,5 +1,5 @@
 diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
-index 42b6b33..df81d09 100644
+index 42b6b332..df81d09b 100644
 --- a/arch/arm/Kconfig
 +++ b/arch/arm/Kconfig
 @@ -804,7 +804,8 @@ config ARCH_GK710XS
@@ -13,7 +13,7 @@ index 42b6b33..df81d09 100644
  	select GK_UART_V1_00
  #	select GK_UART_V1_10
 diff --git a/arch/arm/plat-goke/Kconfig b/arch/arm/plat-goke/Kconfig
-index c14cdce..a289ca8 100644
+index c14cdce3..a289ca83 100644
 --- a/arch/arm/plat-goke/Kconfig
 +++ b/arch/arm/plat-goke/Kconfig
 @@ -292,6 +292,27 @@ config GK_GPIO_V1_20
@@ -45,7 +45,7 @@ index c14cdce..a289ca8 100644
  	int
  	default 64 if ARCH_GK710X
 diff --git a/arch/arm/plat-goke/Makefile b/arch/arm/plat-goke/Makefile
-index cf261b0..d4b0fe9 100644
+index cf261b01..d4b0fe95 100644
 --- a/arch/arm/plat-goke/Makefile
 +++ b/arch/arm/plat-goke/Makefile
 @@ -12,5 +12,6 @@ obj-y += switch.o
@@ -56,7 +56,7 @@ index cf261b0..d4b0fe9 100644
  
  ccflags-y += -Iarch/arm/plat-goke/include/
 diff --git a/arch/arm/plat-goke/gk_gpio.c b/arch/arm/plat-goke/gk_gpio.c
-index c775797..8f4eeff 100644
+index c775797e..bd64ac72 100644
 --- a/arch/arm/plat-goke/gk_gpio.c
 +++ b/arch/arm/plat-goke/gk_gpio.c
 @@ -48,7 +48,246 @@
@@ -328,9 +328,53 @@ index c775797..8f4eeff 100644
      spin_lock_irqsave(&bank->lock, flags);
  
      if(GPIO_GET_FUNC(func) > GPIO_FUNC_INOUT)
+@@ -407,7 +661,7 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
+         out_data.all);
+     gk_gpio_insts[bank->index].output_cfg[pin] = out_data.all;
+     // Pull up/down & 2mA......
+-#if defined(CONFIG_ARCH_GK710XS)
++#if defined(CONFIG_ARCH_GK710XS) && !defined(CONFIG_GK_GPIO_GK7102C)
+     if(pin<4)//gpio0-3
+     {
+         io_data.all = gk_gpio_readl((bank->io_reg + ((((55-pin)-bank->chip.base)/0x04) * 0x04)));
+@@ -489,6 +743,34 @@ int gk_gpio_set_type(struct gk_gpio_bank* bank, u32 pin, u32 type)
+         }
+         gk_gpio_writel((bank->io_reg + (((pin-bank->chip.base)/0x04) * 0x04)), io_data.all);
+     }
++#elif defined(CONFIG_GK_GPIO_GK7102C)
++    /*
++     * GK7102C keeps the per-pin pull/drive nibbles in a different register
++     * and in a different order than gk710xs: the word sits at +3 and the
++     * nibble order rotates. Taken from the vendor's gk_gpio.c (#else//gk7102c).
++     */
++    io_data.all = gk_gpio_readl((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)));
++    if(pin<40)
++    {
++        switch(pin%4)
++        {
++        case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
++        case 1: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
++        case 2: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
++        case 3: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
++        }
++    }
++    else if(pin<44)
++    {
++        switch(pin%4)
++        {
++        case 0: io_data.bitc.io3 = GPIO_GET_IOCTRL(type); break;
++        case 1: io_data.bitc.io1 = GPIO_GET_IOCTRL(type); break;
++        case 2: io_data.bitc.io0 = GPIO_GET_IOCTRL(type); break;
++        case 3: io_data.bitc.io2 = GPIO_GET_IOCTRL(type); break;
++        }
++    }
++    gk_gpio_writel((bank->io_reg + (((pin-bank->chip.base)/0x04 + 3) * 0x04)), io_data.all);
+ #else
+     io_data.all = gk_gpio_readl((bank->io_reg - (((pin-bank->chip.base)/0x04) * 0x04)));
+     switch(pin%4)
 diff --git a/arch/arm/plat-goke/gk_gpio_v1_30.c b/arch/arm/plat-goke/gk_gpio_v1_30.c
 new file mode 100755
-index 0000000..c72fb0e
+index 00000000..c72fb0e7
 --- /dev/null
 +++ b/arch/arm/plat-goke/gk_gpio_v1_30.c
 @@ -0,0 +1,650 @@
@@ -985,7 +1029,7 @@ index 0000000..c72fb0e
 +}
 +
 diff --git a/arch/arm/plat-goke/include/plat/gk_gpio.h b/arch/arm/plat-goke/include/plat/gk_gpio.h
-index 6ccbf5d..c1dd81a 100644
+index 6ccbf5dc..c1dd81a1 100644
 --- a/arch/arm/plat-goke/include/plat/gk_gpio.h
 +++ b/arch/arm/plat-goke/include/plat/gk_gpio.h
 @@ -61,6 +61,425 @@ typedef enum
@@ -1426,7 +1470,7 @@ index 6ccbf5d..c1dd81a 100644
  extern "C" {
 diff --git a/arch/arm/plat-goke/include/plat/gk_gpio_v1_30.h b/arch/arm/plat-goke/include/plat/gk_gpio_v1_30.h
 new file mode 100755
-index 0000000..77f52dd
+index 00000000..77f52dd9
 --- /dev/null
 +++ b/arch/arm/plat-goke/include/plat/gk_gpio_v1_30.h
 @@ -0,0 +1,377 @@
